@@ -14,3 +14,4 @@ htmlcov/
 reports/*.md
 coverage.xml
 junit.xml
+demo-site/

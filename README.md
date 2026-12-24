@@ -59,6 +59,10 @@ New-Item -ItemType Directory -Force .tmpbuild | Out-Null
 
 The dashboard is offline only. It never calls Claude. For explicitly enabled Claude review, use the CLI command described below.
 
+## Recruiter demo
+
+Build a sample-only static site with `.\.venv\Scripts\python.exe scripts\build_demo.py`. It writes `demo-site/`, which can be previewed locally and later uploaded to a static host. The demo has no upload or external AI path. Run the tests first if you want current test and coverage cards in the build. See [Recruiter demo deployment](docs/RECRUITER_DEMO.md) for exact PowerShell commands and publishing instructions.
+
 If a Windows sandbox temporary path causes setuptools to fail, scope `TEMP` and `TMP` to a directory within the checkout for the install command. Restore their previous values afterward.
 
 ## Usage

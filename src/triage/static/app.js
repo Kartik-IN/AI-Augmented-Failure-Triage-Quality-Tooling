@@ -1,8 +1,10 @@
 const $ = (id) => document.getElementById(id);
+const demo = document.documentElement.dataset.demo === "true";
 const input = $("log-text");
 let source = "pasted log";
 let current = null;
 let samples = [];
+let demoData = null;
 
 function updateInput() {
   $("char-count").textContent = `${input.value.length.toLocaleString()} CHARACTERS`;
@@ -40,6 +42,7 @@ function render(result) {
   $("results").scrollIntoView({behavior: "smooth", block: "start"});
 }
 async function analyze() {
+  if (demo) return;
   if (!input.value.trim()) { status("Enter a log or choose a sample first.", true); input.focus(); return; }
   $("analyze").disabled = true;
   status("Analyzing locally…");
@@ -64,25 +67,37 @@ function download(format) {
 }
 async function loadSamples() {
   try {
-    const response = await fetch("/api/samples");
+    const response = await fetch(demo ? "demo-data.json" : "/api/samples");
     if (!response.ok) throw new Error("Samples unavailable");
-    samples = await response.json();
+    const data = await response.json();
+    demoData = demo ? data : null;
+    samples = demo ? data.samples : data;
     $("samples").replaceChildren();
     for (const sample of samples) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = sample.name.split("/").pop().replaceAll("_", " ").replace(".log", "");
       button.title = sample.name;
-      button.addEventListener("click", () => { source = sample.name; input.value = sample.text; updateInput(); analyze(); });
+      button.addEventListener("click", () => {
+        source = sample.name;
+        input.value = sample.text;
+        updateInput();
+        if (demo) { render(sample.result); status("Sample analysis loaded"); }
+        else analyze();
+      });
       $("samples").append(button);
     }
   } catch { $("samples").textContent = "Samples unavailable"; }
 }
 async function loadQuality() {
   try {
-    const response = await fetch("/api/quality");
-    if (!response.ok) throw new Error("Quality artifacts unavailable");
-    const data = await response.json();
+    let data;
+    if (demo) data = demoData.quality;
+    else {
+      const response = await fetch("/api/quality");
+      if (!response.ok) throw new Error("Quality artifacts unavailable");
+      data = await response.json();
+    }
     $("coverage").textContent = data.coverage_percent === null ? "Unavailable" : `${data.coverage_percent.toFixed(1)}%`;
     if (data.test_results) {
       const t = data.test_results;
@@ -106,4 +121,20 @@ $("log-file").addEventListener("change", async (event) => {
 $("analyze").addEventListener("click", analyze);
 $("download-json").addEventListener("click", () => download("json"));
 $("download-md").addEventListener("click", () => download("markdown"));
-updateInput(); loadSamples(); loadQuality();
+async function init() {
+  if (demo) {
+    input.readOnly = true;
+    input.placeholder = "Choose a sample scenario from the sidebar to inspect its log and analysis.";
+    $("log-file").disabled = true;
+    document.querySelector(".upload").hidden = true;
+    $("analyze").hidden = true;
+    document.querySelector(".field-label").textContent = "SAMPLE LOG";
+    document.querySelector(".sidebar-bottom").textContent = "Public demo · Sample logs only";
+    document.querySelector(".topbar > div").textContent = "PORTFOLIO PROJECT / RECRUITER DEMO";
+    status("Select a sample scenario to begin");
+  }
+  updateInput();
+  await loadSamples();
+  await loadQuality();
+}
+init();
