@@ -12,3 +12,5 @@ htmlcov/
 *.egg-info/
 .ruff_cache/
 reports/*.md
+coverage.xml
+junit.xml

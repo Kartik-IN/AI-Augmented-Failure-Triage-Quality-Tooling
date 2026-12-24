@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Failure Triage · Local Workbench</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">⌁</span><div><strong>FAILURE TRIAGE</strong><small>QUALITY WORKBENCH</small></div></div>
+      <div class="side-section">WORKSPACE</div>
+      <a class="side-link active" href="#analyzer"><span>◈</span> Analyzer</a>
+      <a class="side-link" href="#quality"><span>▦</span> Quality signals</a>
+      <div class="side-section samples-heading">SAMPLE SCENARIOS</div>
+      <div id="samples" class="sample-list"><p class="muted">Loading samples…</p></div>
+      <div class="sidebar-bottom"><span class="status-dot"></span> Local · Offline mode</div>
+    </aside>
+
+    <main>
+      <header class="topbar"><div>PORTFOLIO PROJECT <span class="slash">/</span> INVESTIGATION CONSOLE</div><div class="top-right"><span class="live-dot"></span> SYSTEM READY <span class="version">v0.1</span></div></header>
+      <div class="content">
+        <div class="eyebrow"><span class="eyebrow-line"></span> INCIDENT ANALYSIS</div>
+        <div class="hero"><div><h1>Turn failure logs into<br><em>actionable insight.</em></h1><p>Evidence backed triage for CI, tests, containers and Linux systems. Analyze locally, review the signal, and export a report.</p></div><div class="hero-icon" aria-hidden="true">{ <span>!</span> }</div></div>
+
+        <section id="analyzer" class="panel input-panel" aria-labelledby="input-title">
+          <div class="panel-heading"><div><span class="section-index">01</span><h2 id="input-title">Analyze a failure</h2></div><span class="pill">DETERMINISTIC ENGINE</span></div>
+          <div class="input-toolbar"><span class="field-label">LOG INPUT</span><label class="upload" for="log-file">↥ &nbsp; Upload .log or .txt</label><input id="log-file" type="file" accept=".log,.txt,.xml,text/plain,text/xml,application/xml"></div>
+          <textarea id="log-text" spellcheck="false" placeholder="Paste a failure log here, upload a file, or choose a sample scenario…" aria-label="Failure log"></textarea>
+          <div class="input-footer"><span id="source-label">SOURCE: PASTED LOG</span><span id="char-count">0 CHARACTERS</span></div>
+          <div class="action-row"><button id="analyze" class="primary" type="button">Analyze failure <span>→</span></button><span id="feedback" role="status" aria-live="polite">Ready for input</span></div>
+        </section>
+
+        <section id="results" class="results" hidden aria-labelledby="results-title">
+          <div class="result-heading"><div><div class="eyebrow">INVESTIGATION RESULT</div><h2 id="results-title">Analysis report</h2></div><div class="downloads"><button id="download-json" type="button">↓ JSON</button><button id="download-md" type="button">↓ Markdown</button></div></div>
+          <div class="metrics"><div class="metric"><span>CATEGORY</span><strong id="category">—</strong></div><div class="metric"><span>SEVERITY</span><strong id="severity">—</strong></div><div class="metric"><span>CONFIDENCE</span><strong id="confidence">—</strong></div></div>
+          <div class="result-grid"><article class="panel"><div class="card-label">OBSERVATION</div><p id="summary" class="summary"></p><div class="card-label divider">EVIDENCE</div><ol id="evidence" class="evidence"></ol></article><article class="panel"><div class="card-label">RECOMMENDED REMEDIATION</div><ul id="remediation" class="remediation"></ul><div class="review-note">Human review required · Rule based finding</div></article></div>
+        </section>
+
+        <section id="quality" class="quality-section" aria-labelledby="quality-title"><div class="result-heading"><div><div class="eyebrow">PROJECT HEALTH</div><h2 id="quality-title">Test quality &amp; coverage</h2></div><span class="pill">LOCAL ARTIFACTS</span></div><div class="quality-cards"><div class="quality-card"><span>LINE COVERAGE</span><strong id="coverage">—</strong><small>From coverage.xml</small></div><div class="quality-card"><span>TEST RESULTS</span><strong id="test-results">—</strong><small id="test-detail">From junit.xml</small></div><div class="quality-card"><span>QUALITY SCAN</span><strong id="quality-scan">—</strong><small id="quality-detail">AST policy checks</small></div></div></section>
+        <footer>LOCAL FIRST <span>·</span> EVIDENCE LINKED <span>·</span> HUMAN REVIEW REQUIRED</footer>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

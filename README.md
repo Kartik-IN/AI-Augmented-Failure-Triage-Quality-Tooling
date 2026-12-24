@@ -1,6 +1,6 @@
 # AI-Augmented Failure Triage & Quality Tooling
 
-A Python CLI for investigating CI, test, container and Linux failures. It produces evidence linked JSON and Markdown reports and provides test quality checks. Findings are heuristic and require human review.
+A local dashboard and Python CLI for investigating CI, test, container and Linux failures. Both use the same evidence linked, deterministic classifier. Findings are heuristic and require human review.
 
 ## Architecture
 
@@ -9,6 +9,7 @@ flowchart LR
   A[Log or JUnit XML] --> B[Parser and rules]
   B --> C[Investigation report]
   C --> D[JSON or Markdown]
+  C --> I[Local dashboard]
   C --> E[Optional Claude review]
   E --> F[Schema and evidence validation]
   G[Python tests] --> H[AST quality checks]
@@ -32,11 +33,37 @@ python -m venv .venv
 python -m pip install -e '.[dev]'
 ```
 
+If `.venv` already exists and has the project installed, use its Python directly; no reinstall is needed:
+
+```powershell
+.\.venv\Scripts\triage.exe --help
+```
+
+## Local dashboard (Windows PowerShell)
+
+From the repository root, start the dashboard:
+
+```powershell
+.\.venv\Scripts\triage.exe dashboard --port 8765
+```
+
+Open **http://127.0.0.1:8765/** in your browser. Press `Ctrl+C` in that PowerShell window to stop it. Change `--port` if 8765 is occupied. The server binds only to `127.0.0.1` and uses Python's standard library. Paste a log, upload a `.log`, `.txt`, or JUnit `.xml` file, or select a sample in the sidebar. The result shows category, severity, confidence, source line evidence and remediation. Use **JSON** or **Markdown** to download the current report; the browser creates the file locally. Logs are processed in memory and are not saved by the dashboard.
+
+The quality cards read `coverage.xml` and `junit.xml` from the repository root when present. They also scan test source for the CLI's AST quality policy. Generate fresh artifacts with:
+
+```powershell
+New-Item -ItemType Directory -Force .tmpbuild | Out-Null
+.\.venv\Scripts\python.exe -m pytest --basetemp .tmpbuild\pytest -p no:cacheprovider --cov=triage --cov-report=term-missing --cov-report=xml:coverage.xml --junitxml=junit.xml
+.\.venv\Scripts\python.exe -m ruff check src tests
+```
+
+The dashboard is offline only. It never calls Claude. For explicitly enabled Claude review, use the CLI command described below.
+
 If a Windows sandbox temporary path causes setuptools to fail, scope `TEMP` and `TMP` to a directory within the checkout for the install command. Restore their previous values afterward.
 
 ## Usage
 
-```bash
+```powershell
 triage analyze-file --file samples/jenkins/missing_dependency.log --format markdown --output reports/example.md
 triage analyze-file --file samples/pytest/test_failure.log --output reports/analysis.json
 triage validate --file reports/analysis.json
@@ -44,7 +71,7 @@ triage quality-check --path tests --strict
 triage coverage-check --file coverage.xml --threshold 80
 ```
 
-Create coverage XML with `pytest --cov=triage --cov-report=xml`. Supply custom rules with `--rules configs/example-rules.yaml` or a JSON file. See the YAML subset below. The analysis command defaults to offline mode. XML input to analysis is interpreted as JUnit.
+Supply custom rules with `--rules configs/example-rules.yaml` or a JSON file. See the YAML subset below. The analysis command defaults to offline mode. XML input to analysis is interpreted as JUnit.
 
 ## Optional Claude review
 

@@ -92,14 +92,17 @@ def analyze_with_rules(text: str, source: str, rules=None) -> Investigation:
     return analyze(text,source)
 
 def _local(tag: str) -> str: return tag.rsplit("}",1)[-1]
-def parse_junit(path: Path) -> str:
-    root=ET.parse(path).getroot(); rows=[]
+def parse_junit_text(text: str) -> str:
+    root=ET.fromstring(text); rows=[]
     for case in root.iter():
         if _local(case.tag)!="testcase": continue
         fail=next((x for x in list(case) if _local(x.tag) in {"failure","error"}),None)
         if fail is not None: rows.append(f"FAILED {case.get('classname','')}.{case.get('name','')}: {(fail.get('message') or fail.text or 'test failed').strip()}")
     if not rows: rows.append("JUnit report: no failures")
     return "\n".join(rows)
+
+def parse_junit(path: Path) -> str:
+    return parse_junit_text(path.read_text(encoding="utf-8"))
 
 def parse_coverage(path: Path) -> str:
     root=ET.parse(path).getroot(); rate=root.get("line-rate")
