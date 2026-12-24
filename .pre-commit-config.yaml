@@ -1,0 +1,8 @@
+repos:
+  - repo: local
+    hooks:
+      - id: triage-quality
+        name: triage quality check
+        entry: triage quality-check --path tests
+        language: system
+        pass_filenames: false

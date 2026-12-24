@@ -1,0 +1,38 @@
+stages: [install, lint, test, coverage, security, quality, image, report]
+install:
+  stage: install
+  image: python:3.12
+  script: ["pip install -e .[dev]"]
+lint:
+  stage: lint
+  image: python:3.12
+  script: ["pip install -e .[dev]", "ruff check src tests"]
+test:
+  stage: test
+  image: python:3.12
+  script: ["pip install -e .[dev]", "pytest"]
+coverage:
+  stage: coverage
+  image: python:3.12
+  script: ["pip install -e .[dev]", "pytest --cov=triage --cov-report=term-missing --cov-fail-under=80"]
+security:
+  stage: security
+  image: python:3.12
+  script: ["pip install pip-audit", "pip-audit"]
+quality:
+  stage: quality
+  image: python:3.12
+  script: ["pip install -e .[dev]", "triage quality-check --path tests"]
+image:
+  stage: image
+  image: docker:cli
+  services: [docker:dind]
+  script: ["docker build -t failure-triage:$CI_COMMIT_SHA ."]
+report:
+  stage: report
+  image: python:3.12
+  when: always
+  script: ["pip install -e .", "triage analyze-file --file samples/pytest/test_failure.log --output reports/ci-failure.json"]
+  artifacts:
+    when: always
+    paths: [reports/]
