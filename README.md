@@ -10,7 +10,7 @@ flowchart LR
   B --> C[Investigation report]
   C --> D[JSON or Markdown]
   C --> I[Local dashboard]
-  C --> E[Optional Claude review]
+  C --> E[Optional Claude or DeepSeek review]
   E --> F[Schema and evidence validation]
   G[Python tests] --> H[AST quality checks]
 ```
@@ -57,13 +57,13 @@ New-Item -ItemType Directory -Force .tmpbuild | Out-Null
 .\.venv\Scripts\python.exe -m ruff check src tests
 ```
 
-The dashboard is offline only. It never calls Claude. For explicitly enabled Claude review, use the CLI command described below.
+The dashboard is offline only. It never calls an AI provider. For explicitly enabled AI review, use the CLI command described below.
 
 ## Recruiter demo
 
 Build a sample-only static site with `.\.venv\Scripts\python.exe scripts\build_demo.py`. It writes `demo-site/`, which can be previewed locally and later uploaded to a static host. The demo has no upload or external AI path. Run the tests first if you want current test and coverage cards in the build. See [Recruiter demo deployment](docs/RECRUITER_DEMO.md) for exact PowerShell commands and publishing instructions.
 
-The static demo and offline dashboard require no environment variables. The existing `.venv` contains the Python dependencies; `.env.example` documents the optional Claude CLI setting. The local `.env` is ignored by Git and is not loaded automatically.
+The static demo and offline dashboard require no environment variables. The existing `.venv` contains the Python dependencies; `.env.example` documents the optional AI CLI settings. The local `.env` is ignored by Git and is not loaded automatically.
 
 If a Windows sandbox temporary path causes setuptools to fail, scope `TEMP` and `TMP` to a directory within the checkout for the install command. Restore their previous values afterward.
 
@@ -79,9 +79,18 @@ triage coverage-check --file coverage.xml --threshold 80
 
 Supply custom rules with `--rules configs/example-rules.yaml` or a JSON file. See the YAML subset below. The analysis command defaults to offline mode. XML input to analysis is interpreted as JUnit.
 
-## Optional Claude review
+## Optional AI review
 
-`--mode ai --allow-external-ai` explicitly permits sending a bounded log excerpt and a deterministic report to Anthropic. Set `ANTHROPIC_API_KEY` securely in the environment and use `--model` to select a model available to your account. This can incur charges. Review the input for sensitive data before opting in. Redaction is best effort. No commands suggested by the model are executed. `--mode mock` labels an offline report for integration harnesses.
+`--mode ai --allow-external-ai` explicitly permits sending a bounded log excerpt and deterministic report to the selected provider. Claude is the default provider and reads `ANTHROPIC_API_KEY`. DeepSeek reads `DEEPSEEK_API_KEY` and is selected with `--provider deepseek`. Use `--model` to override the provider's default model. Review the input for sensitive data before opting in; redaction is best effort and API usage may incur charges. No commands suggested by the model are executed. `--mode mock` labels an offline report for integration harnesses.
+
+For DeepSeek on Windows PowerShell, set the key in the current shell and run a sample. Do not put the key in the repository or share it in chat:
+
+```powershell
+$env:DEEPSEEK_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "DeepSeek API key" -AsSecureString)).Password
+.\.venv\Scripts\triage.exe analyze-file --file samples\disk_full.log --mode ai --provider deepseek --allow-external-ai --output reports\deepseek-analysis.json
+```
+
+The DeepSeek default is `deepseek-flash`; select another available model with `--model`. The integration uses DeepSeek's [Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/) and [JSON output mode](https://api-docs.deepseek.com/guides/json_mode/). It is tested with mocked HTTP; no live API request is part of the test suite. `.env` is not loaded automatically.
 
 ## Testing and automation
 
@@ -98,7 +107,7 @@ YAML rule files accept a bare top-level list or a `rules:` key followed by list 
 
 ## Security and limitations
 
-Logs and model output are untrusted. Reports contain source excerpts and should be protected accordingly. Classification uses ordered signatures, so review results against source logs. XML evidence references refer to normalized rows for JUnit input. Claude transport is tested with mocks, and live service availability depends on the selected model and account.
+Logs and model output are untrusted. Reports contain source excerpts and should be protected accordingly. Classification uses ordered signatures, so review results against source logs. XML evidence references refer to normalized rows for JUnit input. AI transports are tested with mocks, and live service availability depends on the selected provider, model and account.
 
 ## Publishing
 

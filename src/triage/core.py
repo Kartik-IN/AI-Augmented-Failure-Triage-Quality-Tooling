@@ -24,6 +24,7 @@ class Investigation(BaseModel):
     timestamp: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     source: str
     mode: Literal["offline", "mock", "ai"] = "offline"
+    ai_provider: Literal["none", "claude", "deepseek"] = "none"
     finding: Finding
     ai_validation: str = "not_used"
     human_review: str = "required"
@@ -53,7 +54,7 @@ def markdown(r: Investigation) -> str:
     f=r.finding
     ev="\n".join(f"- Line {e.line}: `{e.text}`" for e in f.evidence) or "- No matching evidence lines"
     fixes="\n".join(f"- {x}" for x in f.remediation)
-    return f"# Failure investigation\n\n- ID: `{r.investigation_id}`\n- Timestamp: {r.timestamp}\n- Source: `{r.source}`\n- Mode: **{r.mode}**\n- Category: **{f.category}**\n- Severity: **{f.severity}**\n- Confidence: {f.confidence:.0%}\n\n## Observation\n\n{f.summary}\n\n## Evidence\n\n{ev}\n\n## Remediation\n\n{fixes}\n\nAI validation: {r.ai_validation}. Human review: {r.human_review}.\n"
+    return f"# Failure investigation\n\n- ID: `{r.investigation_id}`\n- Timestamp: {r.timestamp}\n- Source: `{r.source}`\n- Mode: **{r.mode}**\n- AI provider: **{r.ai_provider}**\n- Category: **{f.category}**\n- Severity: **{f.severity}**\n- Confidence: {f.confidence:.0%}\n\n## Observation\n\n{f.summary}\n\n## Evidence\n\n{ev}\n\n## Remediation\n\n{fixes}\n\nAI validation: {r.ai_validation}. Human review: {r.human_review}.\n"
 def write_report(r: Investigation,path: Path,fmt: str) -> None:
     path.parent.mkdir(parents=True,exist_ok=True)
     path.write_text(r.model_dump_json(indent=2) if fmt=="json" else markdown(r),encoding="utf-8")
