@@ -1,0 +1,1 @@
+FAILED tests/test_checkout.py::test_checkout - AssertionError: expected 200, got 500
