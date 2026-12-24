@@ -1,4 +1,5 @@
 import json
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,22 @@ def test_deepseek_rejects_incomplete_output(monkeypatch, finish, content):
 
     monkeypatch.setattr("triage.ai.urllib.request.urlopen", lambda request, timeout: Response())
     with pytest.raises(ValueError, match="DeepSeek response"):
+        DeepSeekProvider("fake-key").complete("safe prompt")
+
+
+def test_deepseek_distinguishes_connection_and_timeout(monkeypatch):
+    def fail_connection(request, timeout):
+        raise urllib.error.URLError("network blocked")
+
+    monkeypatch.setattr("triage.ai.urllib.request.urlopen", fail_connection)
+    with pytest.raises(RuntimeError, match="outbound network access"):
+        DeepSeekProvider("fake-key").complete("safe prompt")
+
+    def fail_timeout(request, timeout):
+        raise urllib.error.URLError(TimeoutError("timed out"))
+
+    monkeypatch.setattr("triage.ai.urllib.request.urlopen", fail_timeout)
+    with pytest.raises(RuntimeError, match="timed out"):
         DeepSeekProvider("fake-key").complete("safe prompt")
 
 

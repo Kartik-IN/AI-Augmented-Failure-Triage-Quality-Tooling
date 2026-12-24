@@ -100,8 +100,14 @@ class DeepSeekProvider(Provider):
                 payload = json.loads(response.read())
         except urllib.error.HTTPError as exc:
             raise RuntimeError(f"DeepSeek API returned HTTP {exc.code}") from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
-            raise RuntimeError("DeepSeek API request failed or timed out") from exc
+        except TimeoutError as exc:
+            raise RuntimeError("DeepSeek API timed out while waiting for a response") from exc
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise RuntimeError("DeepSeek API timed out while waiting for a response") from exc
+            raise RuntimeError(
+                "DeepSeek connection failed; check outbound network access for the dashboard process"
+            ) from exc
         try:
             choice = payload["choices"][0]
             if choice["finish_reason"] != "stop":

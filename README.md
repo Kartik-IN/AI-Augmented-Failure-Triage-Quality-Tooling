@@ -92,6 +92,8 @@ $env:DEEPSEEK_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Deep
 
 The DeepSeek default is `deepseek-flash`; select another available CLI model with `--model`. The integration uses DeepSeek's [Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/) and [JSON output mode](https://api-docs.deepseek.com/guides/json_mode/). It is tested with mocked HTTP; no live API request is part of the test suite. The dashboard and CLI load `.env` only for explicit AI actions; the public static site never reads it.
 
+If the local dashboard reports a DeepSeek connection failure while the CLI works, restart the dashboard from a normal PowerShell window with outbound network access: `.\.venv\Scripts\triage.exe dashboard --port 8765`. It still binds only to `127.0.0.1`. A timeout means no complete response arrived before the client timeout; try the bundled short sample before a longer log.
+
 ## Testing and automation
 
 ```bash
