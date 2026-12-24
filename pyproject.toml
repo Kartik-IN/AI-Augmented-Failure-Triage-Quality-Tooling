@@ -6,7 +6,7 @@ name = "failure-triage"
 version = "0.1.0"
 description = "Evidence-backed CI and system failure triage"
 requires-python = ">=3.12"
-dependencies = ["typer>=0.12", "pydantic>=2"]
+dependencies = ["typer>=0.12", "pydantic>=2", "waitress>=3.0.2,<4"]
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]
 [project.scripts]

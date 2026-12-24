@@ -1,1 +1,0 @@
-{"rules":[{"pattern":"FATAL SAMPLE","category":"sample","severity":"high","remediation":"Inspect the sample service."}]}

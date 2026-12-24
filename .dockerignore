@@ -1,0 +1,10 @@
+.git
+.venv
+.env
+.triage
+demo-site
+reports
+.tmpbuild
+coverage.xml
+junit.xml
+__pycache__

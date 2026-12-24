@@ -1,21 +1,21 @@
-"""Local-only, standard-library dashboard for deterministic failure triage."""
+"""WSGI product UI: DeepSeek-only analysis with bounded anonymous traffic."""
 
 from __future__ import annotations
 
 import json
-import xml.etree.ElementTree as ET
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+import re
+import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .ai import review_with_ai
-from .core import analyze, markdown
-from .formats import parse_junit_text
+from .ai import DEFAULT_MODEL, MAX_LOG_CHARS, analyze_log, load_api_key
+from .core import markdown
 from .quality import quality_snapshot
+from .quota import DailyQuota
 
-MAX_LOG_BYTES = 1_000_000
 STATIC = Path(__file__).with_name("static")
-ROOT = Path.cwd()
+MAX_BODY_BYTES = 32_768
 SAMPLE_NAMES = (
     "python_module_missing.log", "permission_denied.log", "disk_full.log",
     "oom.log", "dns_failure.log", "database_failure.log",
@@ -25,102 +25,172 @@ SAMPLE_NAMES = (
 )
 
 
-def make_handler(root: Path = ROOT):
-    class DashboardHandler(BaseHTTPRequestHandler):
-        def _send(self, status: int, body: bytes, content_type: str) -> None:
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.end_headers()
-            self.wfile.write(body)
+class DashboardApp:
+    def __init__(
+        self,
+        root: Path | None = None,
+        allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost"),
+        daily_limit: int = 3,
+        per_ip_limit: int = 2,
+        quota_path: Path | None = None,
+        model: str = DEFAULT_MODEL,
+    ):
+        root = root or Path.cwd()
+        self.root = root
+        self.allowed_hosts = frozenset(host.lower() for host in allowed_hosts)
+        if not self.allowed_hosts:
+            raise ValueError("at least one allowed host is required")
+        self.model = model
+        self.quota = DailyQuota(quota_path or root / ".triage" / "quota.sqlite",
+                                daily_limit, per_ip_limit)
+        self.quality = quality_snapshot(root)
+        self.quality["issues"] = [
+            issue.replace(str(root) + os.sep, "") for issue in self.quality["issues"]
+        ]
 
-        def _json(self, status: int, data: dict | list) -> None:
-            self._send(status, json.dumps(data).encode("utf-8"), "application/json; charset=utf-8")
-
-        def do_GET(self) -> None:
-            if not self._local_host():
-                self._json(403, {"error": "Local host required"})
-                return
-            path = urlsplit(self.path).path
-            files = {
+    def __call__(self, environ, start_response):
+        host = environ.get("HTTP_HOST", "")
+        host_name = host.split(":", 1)[0].lower().rstrip(".")
+        if host_name not in self.allowed_hosts:
+            return self._json(start_response, "403 Forbidden", {"error": "Host is not allowed"})
+        method = environ.get("REQUEST_METHOD", "GET")
+        path = environ.get("PATH_INFO", "/")
+        if method == "GET":
+            static_files = {
                 "/": ("index.html", "text/html; charset=utf-8"),
                 "/app.css": ("app.css", "text/css; charset=utf-8"),
                 "/app.js": ("app.js", "text/javascript; charset=utf-8"),
             }
-            if path in files:
-                name, content_type = files[path]
-                self._send(200, (STATIC / name).read_bytes(), content_type)
-            elif path == "/api/samples":
-                samples = []
-                for name in SAMPLE_NAMES:
-                    file = root / "samples" / name
-                    if file.is_file():
-                        samples.append({"name": name, "text": file.read_text(encoding="utf-8")})
-                self._json(200, samples)
-            elif path == "/api/quality":
-                self._json(200, quality_snapshot(root))
-            else:
-                self._json(404, {"error": "Not found"})
+            if path in static_files:
+                name, content_type = static_files[path]
+                return self._respond(
+                    start_response, "200 OK", (STATIC / name).read_bytes(), content_type
+                )
+            if path == "/health":
+                return self._json(start_response, "200 OK", {"status": "ok"})
+            if path == "/api/samples":
+                samples = [
+                    {"name": name, "text": (self.root / "samples" / name).read_text(encoding="utf-8")}
+                    for name in SAMPLE_NAMES if (self.root / "samples" / name).is_file()
+                ]
+                return self._json(start_response, "200 OK", samples)
+            if path == "/api/quality":
+                return self._json(start_response, "200 OK", self.quality)
+            return self._json(start_response, "404 Not Found", {"error": "Not found"})
+        if method != "POST" or path != "/api/analyze":
+            return self._json(start_response, "404 Not Found", {"error": "Not found"})
+        origin = environ.get("HTTP_ORIGIN")
+        if origin:
+            parsed = urlsplit(origin)
+            if parsed.scheme not in {"http", "https"} or parsed.netloc.lower() != host.lower():
+                return self._json(start_response, "403 Forbidden", {"error": "Invalid origin"})
+        if environ.get("HTTP_SEC_FETCH_SITE") == "cross-site":
+            return self._json(start_response, "403 Forbidden", {"error": "Cross-site request"})
+        if environ.get("CONTENT_TYPE", "").split(";", 1)[0].lower() != "application/json":
+            return self._json(start_response, "415 Unsupported Media Type",
+                              {"error": "Expected application/json"})
+        try:
+            length = int(environ.get("CONTENT_LENGTH", ""))
+        except ValueError:
+            return self._json(start_response, "411 Length Required", {"error": "Length required"})
+        if not 1 <= length <= MAX_BODY_BYTES:
+            return self._json(start_response, "413 Content Too Large",
+                              {"error": "Request exceeds the 32 KB limit"})
+        try:
+            payload = json.loads(environ["wsgi.input"].read(length))
+            if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+                raise ValueError("Expected a text log")
+            if payload.get("consent") is not True:
+                raise ValueError("Confirm that this log may be sent to DeepSeek")
+            log = payload["text"]
+            if not log.strip():
+                raise ValueError("Log is empty")
+            if len(log) > MAX_LOG_CHARS:
+                raise ValueError(f"Log exceeds {MAX_LOG_CHARS:,} characters")
+            raw_source = payload.get("source", "pasted log")
+            if not isinstance(raw_source, str):
+                raise ValueError("Invalid source name")
+            source = re.split(r"[\\/]", raw_source)[-1]
+            source = re.sub(r"[\x00-\x1f\x7f]", "", source)[:100] or "pasted log"
+        except (ValueError, UnicodeError, KeyError):
+            return self._json(start_response, "400 Bad Request", {"error": "Invalid log or consent"})
+        key = load_api_key(self.root / ".env")
+        if not key:
+            return self._json(start_response, "503 Service Unavailable",
+                              {"error": "DeepSeek is not configured"})
+        try:
+            accepted, reason, retry_after = self.quota.consume(
+                environ.get("REMOTE_ADDR", "unknown")
+            )
+        except (sqlite3.Error, OSError):
+            return self._json(start_response, "503 Service Unavailable",
+                              {"error": "Request quota is unavailable"})
+        if not accepted:
+            return self._json(start_response, "429 Too Many Requests", {"error": reason},
+                              [("Retry-After", str(retry_after))])
+        try:
+            report = analyze_log(log, source, key, self.model)
+        except (RuntimeError, ValueError):
+            return self._json(start_response, "502 Bad Gateway",
+                              {"error": "DeepSeek analysis failed; try again later"})
+        return self._json(start_response, "200 OK", {
+            "report": report.model_dump(mode="json"),
+            "markdown": markdown(report),
+        })
 
-        def do_POST(self) -> None:
-            if not self._local_host():
-                self._json(403, {"error": "Local host required"})
-                return
-            path = urlsplit(self.path).path
-            if path not in {"/api/analyze", "/api/deepseek-review"}:
-                self._json(404, {"error": "Not found"})
-                return
-            origin = self.headers.get("Origin")
-            host = self.headers.get("Host")
-            if origin and origin not in {f"http://{host}", f"https://{host}"}:
-                self._json(403, {"error": "Cross-origin requests are not allowed"})
-                return
-            if self.headers.get_content_type() != "application/json":
-                self._json(415, {"error": "Expected application/json"})
-                return
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                length = 0
-            if length < 1 or length > MAX_LOG_BYTES:
-                self._json(413, {"error": "Log must be between 1 byte and 1 MB"})
-                return
-            try:
-                payload = json.loads(self.rfile.read(length))
-                if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
-                    raise ValueError("Expected a text log")
-                source = payload.get("source", "pasted log")
-                if not isinstance(source, str) or len(source) > 200:
-                    raise ValueError("Invalid source name")
-                content = parse_junit_text(payload["text"]) if source.lower().endswith(".xml") else payload["text"]
-                report = analyze(content, source)
-                if path == "/api/deepseek-review":
-                    review_with_ai(content, report, "deepseek", env_file=root / ".env")
-            except RuntimeError as exc:
-                self._json(502, {"error": str(exc)})
-                return
-            except (UnicodeDecodeError, json.JSONDecodeError, ValueError, ET.ParseError, OSError) as exc:
-                self._json(400, {"error": str(exc)})
-                return
-            self._json(200, {"report": report.model_dump(mode="json"), "markdown": markdown(report)})
+    @staticmethod
+    def _respond(start_response, status: str, body: bytes, content_type: str,
+                 extra_headers: list[tuple[str, str]] | None = None):
+        headers = [
+            ("Content-Type", content_type),
+            ("Content-Length", str(len(body))),
+            ("Cache-Control", "no-store"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+            ("Content-Security-Policy", (
+                "default-src 'self'; script-src 'self'; style-src 'self'; "
+                "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'"
+            )),
+        ]
+        headers.extend(extra_headers or [])
+        start_response(status, headers)
+        return [body]
 
-        def _local_host(self) -> bool:
-            host = self.headers.get("Host", "").split(":", 1)[0].lower()
-            return host in {"127.0.0.1", "localhost"}
-
-        def log_message(self, format: str, *args: object) -> None:
-            pass
-
-    return DashboardHandler
+    @classmethod
+    def _json(cls, start_response, status: str, payload: dict | list,
+              extra_headers: list[tuple[str, str]] | None = None):
+        return cls._respond(start_response, status, json.dumps(payload).encode("utf-8"),
+                            "application/json; charset=utf-8", extra_headers)
 
 
-def serve(port: int = 8765, root: Path = ROOT) -> None:
+def create_app(root: Path | None = None) -> DashboardApp:
+    root = root or Path.cwd()
+    hosts = tuple(
+        part.strip() for part in os.environ.get("TRIAGE_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+        if part.strip()
+    )
+    return DashboardApp(
+        root=root,
+        allowed_hosts=hosts,
+        daily_limit=int(os.environ.get("TRIAGE_DAILY_LIMIT", "3")),
+        per_ip_limit=int(os.environ.get("TRIAGE_PER_IP_LIMIT", "2")),
+        quota_path=Path(os.environ.get("TRIAGE_QUOTA_DB", str(root / ".triage" / "quota.sqlite"))),
+        model=os.environ.get("TRIAGE_DEEPSEEK_MODEL", DEFAULT_MODEL),
+    )
+
+
+def serve(host: str = "127.0.0.1", port: int = 8765, root: Path | None = None) -> None:
+    from waitress import serve as waitress_serve
+
     if not 1 <= port <= 65535:
         raise ValueError("port must be between 1 and 65535")
-    with ThreadingHTTPServer(("127.0.0.1", port), make_handler(root)) as server:
-        print(f"Dashboard: http://127.0.0.1:{port}/", flush=True)
-        server.serve_forever()
+    root = root or Path.cwd()
+    app = create_app(root)
+    if host not in {"127.0.0.1", "localhost"} and app.allowed_hosts <= {"127.0.0.1", "localhost"}:
+        raise ValueError("Set TRIAGE_ALLOWED_HOSTS before binding a public interface")
+    if not load_api_key(root / ".env"):
+        raise ValueError("DEEPSEEK_API_KEY is not configured")
+    print(f"DeepSeek dashboard: http://{host}:{port}/", flush=True)
+    waitress_serve(app, host=host, port=port, threads=4,
+                   max_request_body_size=MAX_BODY_BYTES, channel_timeout=120)

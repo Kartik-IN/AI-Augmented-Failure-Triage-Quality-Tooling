@@ -1,4 +1,4 @@
-stages: [install, lint, test, coverage, security, quality, image, report]
+stages: [install, lint, test, coverage, security, quality, image]
 install:
   stage: install
   image: python:3.12
@@ -28,11 +28,3 @@ image:
   image: docker:cli
   services: [docker:dind]
   script: ["docker build -t failure-triage:$CI_COMMIT_SHA ."]
-report:
-  stage: report
-  image: python:3.12
-  when: always
-  script: ["pip install -e .", "triage analyze-file --file samples/pytest/test_failure.log --output reports/ci-failure.json"]
-  artifacts:
-    when: always
-    paths: [reports/]

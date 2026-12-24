@@ -1,4 +1,0 @@
-- pattern: 'ModuleNotFoundError|No module named'
-  category: dependency
-  severity: high
-  remediation: 'Install and pin the missing package.'

@@ -1,3 +1,5 @@
+"""Validated DeepSeek investigation reports and safe report formatting."""
+
 from __future__ import annotations
 
 import re
@@ -10,55 +12,72 @@ from pydantic import BaseModel, Field
 
 
 class Evidence(BaseModel):
-    line: int
-    text: str
+    line: int = Field(ge=1)
+    text: str = Field(max_length=500)
+
+
 class Finding(BaseModel):
-    category: str
+    category: str = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
     severity: Literal["low", "medium", "high", "critical"]
     confidence: float = Field(ge=0, le=1)
-    summary: str
-    evidence: list[Evidence]
-    remediation: list[str]
+    summary: str = Field(min_length=1, max_length=600)
+    evidence: list[Evidence] = Field(max_length=10)
+    remediation: list[str] = Field(min_length=1, max_length=5)
+
+
 class Investigation(BaseModel):
     investigation_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     timestamp: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
-    source: str
-    mode: Literal["offline", "mock", "ai"] = "offline"
-    ai_provider: Literal["none", "claude", "deepseek"] = "none"
+    source: str = Field(max_length=100)
+    provider: Literal["deepseek"] = "deepseek"
+    model: str
     finding: Finding
-    ai_validation: str = "not_used"
-    human_review: str = "required"
+    human_review: Literal["required"] = "required"
 
-RULES = [
- (r"ModuleNotFoundError|No module named", "dependency", "high", "Install the missing package and pin it in project dependencies."),
- (r"Permission denied|EACCES", "permission", "high", "Check file ownership and least-privilege permissions."),
- (r"Name or service not known|Temporary failure in name resolution|DNS", "network", "high", "Check resolver configuration and network policy."),
- (r"No space left on device|disk full", "disk_space", "critical", "Inspect filesystem usage and safely reclaim or expand capacity."),
- (r"Out of memory|oom-kill|Killed process", "memory", "critical", "Inspect memory limits and workload usage."),
- (r"Connection refused|could not connect to server|database.*unavailable", "database", "high", "Verify database health, endpoint, credentials, and reachability."),
- (r"Failed to start|Main process exited|Unit .* entered failed state", "service_failure", "high", "Inspect service logs, unit configuration, and dependencies."),
- (r"timed out|Timeout", "timeout", "high", "Inspect the stalled dependency before adjusting timeouts."),
- (r"FAILED|AssertionError|assert .*==", "test_failure", "medium", "Reproduce the failing test and add a focused regression assertion."),
- (r"DependencyConflict|ResolutionImpossible|conflicting dependencies", "dependency_conflict", "high", "Resolve incompatible version constraints and lock the verified set."),
- (r"docker.*(exited|failed)|container.*(exited|failed)|Cannot start", "container_startup", "high", "Inspect container logs, image configuration, and runtime dependencies."),
- (r"KeyError|missing configuration|config.*not found", "configuration", "medium", "Validate required configuration and safe defaults."),
- (r"error:|ERROR|Traceback", "build_failure", "medium", "Review the first relevant error and reproduce with the same inputs.")]
-def analyze(text: str, source: str = "stdin") -> Investigation:
-    if not text.strip(): raise ValueError("input is empty")
-    lines=text.splitlines()
-    for pattern, category, severity, fix in RULES:
-        hits=[Evidence(line=i,text=line[:500]) for i,line in enumerate(lines,1) if re.search(pattern,line,re.IGNORECASE)]
-        if hits: return Investigation(source=source,finding=Finding(category=category,severity=severity,confidence=.9,summary=hits[0].text,evidence=hits[:10],remediation=[fix]))
-    return Investigation(source=source,finding=Finding(category="unknown",severity="low",confidence=.3,summary="No configured failure signature matched.",evidence=[],remediation=["Review surrounding logs and add a verified rule if appropriate."]))
-def markdown(r: Investigation) -> str:
-    f=r.finding
-    ev="\n".join(f"- Line {e.line}: `{e.text}`" for e in f.evidence) or "- No matching evidence lines"
-    fixes="\n".join(f"- {x}" for x in f.remediation)
-    return f"# Failure investigation\n\n- ID: `{r.investigation_id}`\n- Timestamp: {r.timestamp}\n- Source: `{r.source}`\n- Mode: **{r.mode}**\n- AI provider: **{r.ai_provider}**\n- Category: **{f.category}**\n- Severity: **{f.severity}**\n- Confidence: {f.confidence:.0%}\n\n## Observation\n\n{f.summary}\n\n## Evidence\n\n{ev}\n\n## Remediation\n\n{fixes}\n\nAI validation: {r.ai_validation}. Human review: {r.human_review}.\n"
-def write_report(r: Investigation,path: Path,fmt: str) -> None:
-    path.parent.mkdir(parents=True,exist_ok=True)
-    path.write_text(r.model_dump_json(indent=2) if fmt=="json" else markdown(r),encoding="utf-8")
+
 def redact(text: str) -> str:
-    return re.sub(r"(?i)(api[_-]?key|token|password|secret)(\s*[:=]\s*)[^\s,;]+",r"\1\2[REDACTED]",text)
+    """Best-effort masking before transmission and in returned excerpts."""
+    text = re.sub(r"(?i)(authorization\s*:\s*bearer\s+)\S+", r"\1[REDACTED]", text)
+    return re.sub(
+        r"(?i)\b(api[_-]?key|token|password|secret)(\s*[:=]\s*)[^\s,;]+",
+        r"\1\2[REDACTED]",
+        text,
+    )
 
 
+def _markdown_text(value: str) -> str:
+    text = redact(value).replace("\\", "\\\\")
+    for mark in ("`", "*", "_", "[", "]", "<", ">"):
+        text = text.replace(mark, f"\\{mark}")
+    return text.replace("\r", " ").replace("\n", " ")
+
+
+def markdown(report: Investigation) -> str:
+    finding = report.finding
+    evidence = "\n".join(
+        f"- Line {item.line}: {_markdown_text(item.text)}" for item in finding.evidence
+    ) or "- No cited lines"
+    remediation = "\n".join(f"- {_markdown_text(step)}" for step in finding.remediation)
+    return (
+        "# Failure investigation\n\n"
+        f"- ID: `{report.investigation_id}`\n"
+        f"- Timestamp: {report.timestamp}\n"
+        f"- Source: {_markdown_text(report.source)}\n"
+        "- Provider: DeepSeek\n"
+        f"- Model: {_markdown_text(report.model)}\n"
+        f"- Category: **{finding.category}**\n"
+        f"- Severity: **{finding.severity}**\n"
+        f"- Confidence: {finding.confidence:.0%}\n\n"
+        f"## Observation\n\n{_markdown_text(finding.summary)}\n\n"
+        f"## Evidence\n\n{evidence}\n\n"
+        f"## Remediation\n\n{remediation}\n\n"
+        "Human review: required.\n"
+    )
+
+
+def write_report(report: Investigation, path: Path, fmt: str) -> None:
+    if fmt not in {"json", "markdown"}:
+        raise ValueError("format must be json or markdown")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = report.model_dump_json(indent=2) if fmt == "json" else markdown(report)
+    path.write_text(content, encoding="utf-8")

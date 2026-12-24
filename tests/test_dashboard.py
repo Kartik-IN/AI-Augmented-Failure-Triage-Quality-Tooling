@@ -1,135 +1,123 @@
+import io
 import json
-import threading
-import urllib.error
-import urllib.request
-from http.server import ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 
-from triage.dashboard import make_handler
+from triage.dashboard import DashboardApp
 from triage.quality import quality_snapshot
 
 
+def request(app, path="/", method="GET", payload=None, host="localhost", origin=None,
+            remote="1.1.1.1", content_type="application/json"):
+    body = json.dumps(payload).encode() if payload is not None else b""
+    env = {
+        "REQUEST_METHOD": method, "PATH_INFO": path, "HTTP_HOST": host,
+        "REMOTE_ADDR": remote, "CONTENT_TYPE": content_type,
+        "CONTENT_LENGTH": str(len(body)), "wsgi.input": io.BytesIO(body),
+    }
+    if origin is not None:
+        env["HTTP_ORIGIN"] = origin
+    result = {}
+
+    def start_response(status, headers):
+        result["status"] = int(status.split()[0])
+        result["headers"] = dict(headers)
+
+    data = b"".join(app(env, start_response))
+    result["body"] = json.loads(data) if result["headers"]["Content-Type"].startswith(
+        "application/json") else data
+    return result
+
+
 @pytest.fixture
-def dashboard_server(tmp_path):
-    samples = tmp_path / "samples"
-    samples.mkdir()
-    (samples / "disk_full.log").write_text("No space left on device", encoding="utf-8")
-    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(tmp_path))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_port}"
-    server.shutdown()
-    server.server_close()
-    thread.join(timeout=2)
+def app(tmp_path, monkeypatch):
+    (tmp_path / "samples").mkdir()
+    (tmp_path / "samples" / "disk_full.log").write_text("Disk full", encoding="utf-8")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key")
+    return DashboardApp(root=tmp_path, quota_path=tmp_path / "quota.sqlite")
 
 
-def test_dashboard_serves_ui_samples_and_offline_analysis(dashboard_server):
-    with urllib.request.urlopen(dashboard_server) as response:
-        assert b"Analyze a failure" in response.read()
-        assert response.headers["Content-Security-Policy"]
-    with urllib.request.urlopen(dashboard_server + "/api/samples") as response:
-        samples = json.load(response)
-    assert samples == [{"name": "disk_full.log", "text": "No space left on device"}]
-    payload = json.dumps({"text": samples[0]["text"], "source": "disk_full.log"}).encode()
-    request = urllib.request.Request(
-        dashboard_server + "/api/analyze", data=payload,
-        headers={"Content-Type": "application/json"}, method="POST",
-    )
-    with urllib.request.urlopen(request) as response:
-        result = json.load(response)
-    assert result["report"]["finding"]["category"] == "disk_space"
-    assert result["report"]["mode"] == "offline"
-    assert "## Remediation" in result["markdown"]
+def test_ui_samples_quality_and_security_headers(app):
+    page = request(app)
+    assert page["status"] == 200
+    assert b"Analyze with DeepSeek" in page["body"]
+    assert b"DETERMINISTIC ENGINE" not in page["body"]
+    assert page["headers"]["Content-Security-Policy"]
+    assert page["headers"]["Cache-Control"] == "no-store"
+    assert request(app, "/api/samples")["body"] == [
+        {"name": "disk_full.log", "text": "Disk full"}]
+    assert request(app, "/api/quality")["body"]["coverage_percent"] is None
+    assert request(app, "/health")["body"] == {"status": "ok"}
+    assert request(app, "/missing")["status"] == 404
 
 
-def test_dashboard_rejects_cross_origin_and_bad_input(dashboard_server):
-    for payload, headers, expected in (
-        (b'{}', {"Content-Type": "application/json"}, 400),
-        (b'{"text":" "}', {"Content-Type": "application/json"}, 400),
-        (b'{"text":"error"}', {"Content-Type": "text/plain"}, 415),
-        (b'{"text":"error"}', {"Content-Type": "application/json", "Origin": "https://evil.example"}, 403),
-    ):
-        request = urllib.request.Request(
-            dashboard_server + "/api/analyze", data=payload, headers=headers, method="POST",
-        )
-        with pytest.raises(urllib.error.HTTPError) as exc:
-            urllib.request.urlopen(request)
-        assert exc.value.code == expected
+@pytest.mark.parametrize("payload,host,origin,content_type,expected", [
+    ({"text": "error", "consent": False}, "localhost", None, "application/json", 400),
+    ({"text": " ", "consent": True}, "localhost", None, "application/json", 400),
+    ({"text": "error", "consent": True}, "evil.example", None, "application/json", 403),
+    ({"text": "error", "consent": True}, "localhost", "https://evil.example", "application/json", 403),
+    ({"text": "error", "consent": True}, "localhost", None, "text/plain", 415),
+    ({"text": "x" * 20_001, "consent": True}, "localhost", None, "application/json", 400),
+])
+def test_rejected_requests_never_use_model(app, monkeypatch, payload, host, origin,
+                                           content_type, expected):
+    def fail(*args):
+        raise AssertionError("model must not be called")
+
+    monkeypatch.setattr("triage.dashboard.analyze_log", fail)
+    result = request(app, "/api/analyze", "POST", payload, host, origin,
+                     content_type=content_type)
+    assert result["status"] == expected
 
 
-def test_dashboard_normalizes_uploaded_junit(dashboard_server):
-    payload = json.dumps({
-        "source": "results.xml",
-        "text": '<testsuite><testcase classname="pkg" name="fails"><failure message="AssertionError: bad"/></testcase></testsuite>',
-    }).encode()
-    request = urllib.request.Request(
-        dashboard_server + "/api/analyze", data=payload,
-        headers={"Content-Type": "application/json"}, method="POST",
-    )
-    with urllib.request.urlopen(request) as response:
-        report = json.load(response)["report"]
-    assert report["finding"]["category"] == "test_failure"
-    assert report["finding"]["evidence"][0]["line"] == 1
+def test_web_analysis_uses_model_and_enforces_quota(app, monkeypatch):
+    from triage.ai import analyze_log
+
+    calls = []
+
+    class FakeProvider:
+        def __init__(self, key, model):
+            assert key == "fake-key"
+
+        def complete(self, prompt):
+            calls.append(prompt)
+            return json.dumps({
+                "category": "disk_space", "severity": "high", "confidence": 0.9,
+                "summary": "Disk full", "evidence_lines": [1],
+                "remediation": ["Free space"],
+            })
+
+    monkeypatch.setattr("triage.dashboard.analyze_log", lambda log, source, key, model:
+                        analyze_log(log, source, key, model, FakeProvider))
+    payload = {"text": "Disk full token=hidden", "source": "../sample.log", "consent": True}
+    first = request(app, "/api/analyze", "POST", payload)
+    assert first["status"] == 200
+    assert first["body"]["report"]["source"] == "sample.log"
+    assert first["body"]["report"]["finding"]["evidence"][0]["line"] == 1
+    assert "## Remediation" in first["body"]["markdown"]
+    assert "hidden" not in calls[0]
+    assert request(app, "/api/analyze", "POST", payload)["status"] == 200
+    denied = request(app, "/api/analyze", "POST", payload)
+    assert denied["status"] == 429
+    assert int(denied["headers"]["Retry-After"]) > 0
+    assert request(app, "/api/analyze", "POST", payload, remote="2.2.2.2")["status"] == 200
+    assert request(app, "/api/analyze", "POST", payload, remote="3.3.3.3")["status"] == 429
+    assert len(calls) == 3
 
 
-def test_dashboard_deepseek_requires_key_and_explicit_endpoint(dashboard_server, tmp_path, monkeypatch):
+def test_missing_key_fails_closed(app, monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    payload = json.dumps({
-        "text": "No space left on device password=hidden-value", "source": "sample.log",
-    }).encode()
-
-    def request(path):
-        return urllib.request.Request(
-            dashboard_server + path, data=payload,
-            headers={"Content-Type": "application/json"}, method="POST",
-        )
-
-    with urllib.request.urlopen(request("/api/analyze")) as response:
-        offline = json.load(response)["report"]
-    assert offline["mode"] == "offline"
-
-    with pytest.raises(urllib.error.HTTPError) as missing:
-        urllib.request.urlopen(request("/api/deepseek-review"))
-    assert missing.value.code == 400
-    assert "DEEPSEEK_API_KEY is not configured" in missing.value.read().decode()
-
-    (tmp_path / ".env").write_text("DEEPSEEK_API_KEY=fake-test-key\n", encoding="utf-8")
-    seen = {}
-
-    def fake_complete(self, prompt):
-        seen["model"] = self.model
-        seen["prompt"] = prompt
-        return json.dumps({
-            "summary": "Inspect disk usage", "hypotheses": [], "evidence_lines": [1],
-            "steps": ["Check filesystem capacity"], "confidence": 0.8,
-        })
-
-    monkeypatch.setattr("triage.ai.DeepSeekProvider.complete", fake_complete)
-    with urllib.request.urlopen(request("/api/deepseek-review")) as response:
-        reviewed = json.load(response)["report"]
-    assert reviewed["mode"] == "ai"
-    assert reviewed["ai_provider"] == "deepseek"
-    assert reviewed["ai_validation"] == "validated_evidence"
-    assert seen["model"] == "deepseek-flash"
-    assert "hidden-value" not in seen["prompt"]
-    assert "fake-test-key" not in seen["prompt"]
+    result = request(app, "/api/analyze", "POST", {"text": "error", "consent": True})
+    assert result["status"] == 503
+    assert "configured" in result["body"]["error"]
 
 
-def test_quality_snapshot_reads_artifacts_and_reports_missing(tmp_path):
-    empty = quality_snapshot(tmp_path)
-    assert empty["coverage_percent"] is None
-    assert empty["test_results"] is None
-    tests = tmp_path / "tests"
-    tests.mkdir()
-    (tests / "test_example.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
-    (tmp_path / "coverage.xml").write_text('<coverage line-rate="0.875"/>', encoding="utf-8")
+def test_quality_snapshot_reads_artifacts(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_ok.py").write_text("def test_ok():\n    assert True\n")
+    (tmp_path / "coverage.xml").write_text('<coverage line-rate="0.875"/>')
     (tmp_path / "junit.xml").write_text(
-        '<testsuites><testsuite tests="3" failures="1" errors="0" skipped="1"/></testsuites>',
-        encoding="utf-8",
-    )
-    result = quality_snapshot(Path(tmp_path))
-    assert result["coverage_percent"] == 87.5
-    assert result["test_results"] == {"tests": 3, "failures": 1, "errors": 0, "skipped": 1}
-    assert result["issues"] == []
+        '<testsuite tests="3" failures="1" errors="0" skipped="1"/>')
+    quality = quality_snapshot(tmp_path)
+    assert quality["coverage_percent"] == 87.5
+    assert quality["test_results"]["tests"] == 3
