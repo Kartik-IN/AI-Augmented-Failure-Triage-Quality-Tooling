@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import typer
 
-from .ai import ClaudeProvider, DeepSeekProvider, safe_prompt, validate_ai
+from .ai import review_with_ai
 from .core import write_report
 from .formats import analyze_with_rules, load_rules, parse_coverage, parse_junit
 from .quality import quality_issues
@@ -23,16 +22,7 @@ def analyze_file(file: Path=typer.Option(...,"--file",exists=True,readable=True)
         report=analyze_with_rules(content,str(file),load_rules(rules) if rules else None)
         report.mode=mode
         if mode=="ai":
-            key_name = "ANTHROPIC_API_KEY" if provider == "claude" else "DEEPSEEK_API_KEY"
-            key = os.environ.get(key_name)
-            if not key: raise typer.BadParameter(f"{key_name} is not configured")
-            selected_model = model or ("claude-3-5-sonnet-latest" if provider == "claude" else "deepseek-flash")
-            transport = ClaudeProvider(key,selected_model) if provider == "claude" else DeepSeekProvider(key,selected_model)
-            result=validate_ai(transport.complete(safe_prompt(content,report)),report)
-            report.ai_provider=provider
-            report.ai_validation="validated_evidence"
-            report.finding.remediation.extend(result.steps)
-            report.finding.summary += " AI summary: "+result.summary
+            review_with_ai(content, report, provider, model)
         write_report(report,output,format); typer.echo(str(output))
     except (ValueError, OSError, RuntimeError) as exc: raise typer.BadParameter(str(exc))
 @app.command("validate")

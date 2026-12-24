@@ -57,13 +57,13 @@ New-Item -ItemType Directory -Force .tmpbuild | Out-Null
 .\.venv\Scripts\python.exe -m ruff check src tests
 ```
 
-The dashboard is offline only. It never calls an AI provider. For explicitly enabled AI review, use the CLI command described below.
+The dashboard analyzes offline by default. Its separate **Send log to DeepSeek for review** action makes an external request only when clicked. The public recruiter demo has no AI action.
 
 ## Recruiter demo
 
 Build a sample-only static site with `.\.venv\Scripts\python.exe scripts\build_demo.py`. It writes `demo-site/`, which can be previewed locally and later uploaded to a static host. The demo has no upload or external AI path. Run the tests first if you want current test and coverage cards in the build. See [Recruiter demo deployment](docs/RECRUITER_DEMO.md) for exact PowerShell commands and publishing instructions.
 
-The static demo and offline dashboard require no environment variables. The existing `.venv` contains the Python dependencies; `.env.example` documents the optional AI CLI settings. The local `.env` is ignored by Git and is not loaded automatically.
+The static demo and offline analysis require no environment variables. The existing `.venv` contains the Python dependencies. For optional AI review, add `DEEPSEEK_API_KEY=your-key` to the ignored local `.env` file or set it in PowerShell. Never place a real key in `.env.example` or `demo-site/`.
 
 If a Windows sandbox temporary path causes setuptools to fail, scope `TEMP` and `TMP` to a directory within the checkout for the install command. Restore their previous values afterward.
 
@@ -81,16 +81,16 @@ Supply custom rules with `--rules configs/example-rules.yaml` or a JSON file. Se
 
 ## Optional AI review
 
-`--mode ai --allow-external-ai` explicitly permits sending a bounded log excerpt and deterministic report to the selected provider. Claude is the default provider and reads `ANTHROPIC_API_KEY`. DeepSeek reads `DEEPSEEK_API_KEY` and is selected with `--provider deepseek`. Use `--model` to override the provider's default model. Review the input for sensitive data before opting in; redaction is best effort and API usage may incur charges. No commands suggested by the model are executed. `--mode mock` labels an offline report for integration harnesses.
+`--mode ai --allow-external-ai` explicitly permits the CLI to send a bounded log excerpt and deterministic report to the selected provider. Claude is the default provider and reads `ANTHROPIC_API_KEY`. DeepSeek reads `DEEPSEEK_API_KEY` and is selected with `--provider deepseek`. Both keys can come from process environment variables or the local `.env` file; process variables take precedence. The local dashboard uses DeepSeek only when its separate send button is clicked. Use `--model` to override the CLI provider's default model. Review the input for sensitive data before opting in; redaction is best effort and API usage may incur charges. No commands suggested by the model are executed. `--mode mock` labels an offline report for integration harnesses.
 
-For DeepSeek on Windows PowerShell, set the key in the current shell and run a sample. Do not put the key in the repository or share it in chat:
+For DeepSeek on Windows PowerShell, open the ignored `.env` file with `notepad .env` and add `DEEPSEEK_API_KEY=your-key` on its own line. Alternatively, set the key for the current PowerShell session. Do not put the key in tracked files or share it in chat. Then run a sample:
 
 ```powershell
 $env:DEEPSEEK_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "DeepSeek API key" -AsSecureString)).Password
 .\.venv\Scripts\triage.exe analyze-file --file samples\disk_full.log --mode ai --provider deepseek --allow-external-ai --output reports\deepseek-analysis.json
 ```
 
-The DeepSeek default is `deepseek-flash`; select another available model with `--model`. The integration uses DeepSeek's [Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/) and [JSON output mode](https://api-docs.deepseek.com/guides/json_mode/). It is tested with mocked HTTP; no live API request is part of the test suite. `.env` is not loaded automatically.
+The DeepSeek default is `deepseek-flash`; select another available CLI model with `--model`. The integration uses DeepSeek's [Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/) and [JSON output mode](https://api-docs.deepseek.com/guides/json_mode/). It is tested with mocked HTTP; no live API request is part of the test suite. The dashboard and CLI load `.env` only for explicit AI actions; the public static site never reads it.
 
 ## Testing and automation
 

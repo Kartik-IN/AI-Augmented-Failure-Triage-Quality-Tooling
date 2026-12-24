@@ -72,7 +72,9 @@ def test_cli_deepseek_requires_opt_in_and_key(monkeypatch, tmp_path):
     assert "--allow-external-ai" in blocked.output
 
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    missing_key = runner.invoke(app, args + ["--allow-external-ai"])
+    with monkeypatch.context() as patch:
+        patch.setattr("triage.ai.load_api_key", lambda name, env_file=None: None)
+        missing_key = runner.invoke(app, args + ["--allow-external-ai"])
     assert missing_key.exit_code != 0
     assert "DEEPSEEK_API_KEY is not configured" in missing_key.output
 
@@ -87,7 +89,7 @@ def test_cli_deepseek_requires_opt_in_and_key(monkeypatch, tmp_path):
         })
 
     monkeypatch.setattr(
-        "triage.cli.DeepSeekProvider.complete",
+        "triage.ai.DeepSeekProvider.complete",
         fake_complete,
     )
     output = tmp_path / "deepseek.json"
@@ -104,7 +106,7 @@ def test_offline_mode_never_calls_deepseek(monkeypatch, tmp_path):
     def fail(self, prompt):
         raise AssertionError("offline mode called DeepSeek")
 
-    monkeypatch.setattr("triage.cli.DeepSeekProvider.complete", fail)
+    monkeypatch.setattr("triage.ai.DeepSeekProvider.complete", fail)
     result = CliRunner().invoke(app, [
         "analyze-file", "--file", "samples/disk_full.log", "--provider", "deepseek",
         "--output", str(tmp_path / "offline.json"),
@@ -112,3 +114,46 @@ def test_offline_mode_never_calls_deepseek(monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     report = json.loads((tmp_path / "offline.json").read_text(encoding="utf-8"))
     assert report["ai_provider"] == "none"
+
+
+def test_local_env_key_is_used_without_exposing_it(monkeypatch, tmp_path):
+    from triage.ai import load_api_key
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# local only\nDEEPSEEK_API_KEY=\nDEEPSEEK_API_KEY='fake-file-key'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    assert load_api_key("DEEPSEEK_API_KEY", env_file) == "fake-file-key"
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-process-key")
+    assert load_api_key("DEEPSEEK_API_KEY", env_file) == "fake-process-key"
+
+
+def test_ai_citation_text_is_normalized_then_verified():
+    from triage.ai import validate_ai
+    from triage.core import analyze
+
+    report = analyze("No space left on device")
+    raw = json.dumps({
+        "summary": "Disk is full", "hypotheses": [],
+        "evidence_lines": ["Line 1: No space left on device"],
+        "steps": [], "confidence": 0.8,
+    })
+    assert validate_ai(raw, report).evidence_lines == [1]
+    invalid = raw.replace("Line 1:", "Line 99:")
+    with pytest.raises(ValueError, match="absent from report"):
+        validate_ai(invalid, report)
+
+
+def test_ai_schema_error_does_not_echo_model_content():
+    from triage.ai import validate_ai
+    from triage.core import analyze
+
+    raw = json.dumps({
+        "summary": "secret-from-log", "hypotheses": [],
+        "evidence_lines": ["not a line"], "steps": [], "confidence": 0.8,
+    })
+    with pytest.raises(ValueError, match="expected schema") as exc:
+        validate_ai(raw, analyze("No space left on device"))
+    assert "secret-from-log" not in str(exc.value)

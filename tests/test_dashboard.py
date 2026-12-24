@@ -74,6 +74,49 @@ def test_dashboard_normalizes_uploaded_junit(dashboard_server):
     assert report["finding"]["evidence"][0]["line"] == 1
 
 
+def test_dashboard_deepseek_requires_key_and_explicit_endpoint(dashboard_server, tmp_path, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    payload = json.dumps({
+        "text": "No space left on device password=hidden-value", "source": "sample.log",
+    }).encode()
+
+    def request(path):
+        return urllib.request.Request(
+            dashboard_server + path, data=payload,
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+
+    with urllib.request.urlopen(request("/api/analyze")) as response:
+        offline = json.load(response)["report"]
+    assert offline["mode"] == "offline"
+
+    with pytest.raises(urllib.error.HTTPError) as missing:
+        urllib.request.urlopen(request("/api/deepseek-review"))
+    assert missing.value.code == 400
+    assert "DEEPSEEK_API_KEY is not configured" in missing.value.read().decode()
+
+    (tmp_path / ".env").write_text("DEEPSEEK_API_KEY=fake-test-key\n", encoding="utf-8")
+    seen = {}
+
+    def fake_complete(self, prompt):
+        seen["model"] = self.model
+        seen["prompt"] = prompt
+        return json.dumps({
+            "summary": "Inspect disk usage", "hypotheses": [], "evidence_lines": [1],
+            "steps": ["Check filesystem capacity"], "confidence": 0.8,
+        })
+
+    monkeypatch.setattr("triage.ai.DeepSeekProvider.complete", fake_complete)
+    with urllib.request.urlopen(request("/api/deepseek-review")) as response:
+        reviewed = json.load(response)["report"]
+    assert reviewed["mode"] == "ai"
+    assert reviewed["ai_provider"] == "deepseek"
+    assert reviewed["ai_validation"] == "validated_evidence"
+    assert seen["model"] == "deepseek-flash"
+    assert "hidden-value" not in seen["prompt"]
+    assert "fake-test-key" not in seen["prompt"]
+
+
 def test_quality_snapshot_reads_artifacts_and_reports_missing(tmp_path):
     empty = quality_snapshot(tmp_path)
     assert empty["coverage_percent"] is None

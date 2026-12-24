@@ -31,6 +31,7 @@ def build(output: Path = OUTPUT) -> Path:
         '<textarea id="log-text" spellcheck="false"': '<textarea id="log-text" readonly spellcheck="false"',
         '<button id="analyze" class="primary" type="button">':
             '<button id="analyze" class="primary" type="button" hidden>',
+        '<div class="ai-action">': '<div class="ai-action" hidden>',
         'Paste a failure log here, upload a file, or choose a sample scenario…':
             'Choose a sample scenario to inspect its log and analysis…',
     }

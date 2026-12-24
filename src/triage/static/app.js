@@ -38,6 +38,9 @@ function render(result) {
   $("summary").textContent = finding.summary;
   listInto("evidence", finding.evidence, "");
   listInto("remediation", finding.remediation, "");
+  $("review-note").textContent = result.report.ai_provider === "deepseek"
+    ? "DeepSeek review · Evidence validated · Human review required"
+    : "Human review required · Rule based finding";
   $("results").hidden = false;
   $("results").scrollIntoView({behavior: "smooth", block: "start"});
 }
@@ -54,6 +57,25 @@ async function analyze() {
     status("Analysis complete");
   } catch (error) { status(error.message, true); }
   finally { $("analyze").disabled = false; }
+}
+async function reviewWithDeepSeek() {
+  if (demo) return;
+  if (!input.value.trim()) { status("Enter a log or choose a sample first.", true); input.focus(); return; }
+  const button = $("deepseek-review");
+  button.disabled = true;
+  status("Sending a redacted excerpt to DeepSeek…");
+  try {
+    const response = await fetch("/api/deepseek-review", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text: input.value, source}),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "DeepSeek review failed");
+    render(data);
+    status("DeepSeek review complete · Human review required");
+  } catch (error) { status(error.message, true); }
+  finally { button.disabled = false; }
 }
 function download(format) {
   if (!current) return;
@@ -119,6 +141,7 @@ $("log-file").addEventListener("change", async (event) => {
   status("File loaded. Ready to analyze.");
 });
 $("analyze").addEventListener("click", analyze);
+$("deepseek-review").addEventListener("click", reviewWithDeepSeek);
 $("download-json").addEventListener("click", () => download("json"));
 $("download-md").addEventListener("click", () => download("markdown"));
 async function init() {
@@ -128,6 +151,7 @@ async function init() {
     $("log-file").disabled = true;
     document.querySelector(".upload").hidden = true;
     $("analyze").hidden = true;
+    document.querySelector(".ai-action").hidden = true;
     document.querySelector(".field-label").textContent = "SAMPLE LOG";
     document.querySelector(".sidebar-bottom").textContent = "Public demo · Sample logs only";
     document.querySelector(".topbar > div").textContent = "PORTFOLIO PROJECT / RECRUITER DEMO";

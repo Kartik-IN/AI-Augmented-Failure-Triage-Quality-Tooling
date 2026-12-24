@@ -14,6 +14,7 @@ def test_static_demo_contains_only_precomputed_sample_reports(tmp_path):
     assert "Failure Triage · Recruiter Demo" in html
     assert '<textarea id="log-text" readonly' in html
     assert 'id="log-file" type="file" disabled' in html
+    assert '<div class="ai-action" hidden>' in html
     assert 'src="app.js"' in html
     assert "input.readOnly = true" in script
     assert {sample["name"] for sample in data["samples"]} == set(SAMPLE_NAMES)

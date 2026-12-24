@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .ai import review_with_ai
 from .core import analyze, markdown
 from .formats import parse_junit_text
 from .quality import quality_snapshot
@@ -68,7 +69,8 @@ def make_handler(root: Path = ROOT):
             if not self._local_host():
                 self._json(403, {"error": "Local host required"})
                 return
-            if urlsplit(self.path).path != "/api/analyze":
+            path = urlsplit(self.path).path
+            if path not in {"/api/analyze", "/api/deepseek-review"}:
                 self._json(404, {"error": "Not found"})
                 return
             origin = self.headers.get("Origin")
@@ -95,7 +97,12 @@ def make_handler(root: Path = ROOT):
                     raise ValueError("Invalid source name")
                 content = parse_junit_text(payload["text"]) if source.lower().endswith(".xml") else payload["text"]
                 report = analyze(content, source)
-            except (UnicodeDecodeError, json.JSONDecodeError, ValueError, ET.ParseError) as exc:
+                if path == "/api/deepseek-review":
+                    review_with_ai(content, report, "deepseek", env_file=root / ".env")
+            except RuntimeError as exc:
+                self._json(502, {"error": str(exc)})
+                return
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError, ET.ParseError, OSError) as exc:
                 self._json(400, {"error": str(exc)})
                 return
             self._json(200, {"report": report.model_dump(mode="json"), "markdown": markdown(report)})

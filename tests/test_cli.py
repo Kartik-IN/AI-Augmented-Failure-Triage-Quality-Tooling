@@ -74,6 +74,7 @@ def test_cli_ai_requires_explicit_opt_in_and_key(monkeypatch):
     result=runner.invoke(app,["analyze-file","--file","samples/pytest/test_failure.log","--mode","ai"])
     assert result.exit_code!=0 and "--allow-external-ai" in result.output
     monkeypatch.delenv("ANTHROPIC_API_KEY",raising=False)
+    monkeypatch.setattr("triage.ai.load_api_key", lambda name, env_file=None: None)
     result=runner.invoke(app,["analyze-file","--file","samples/pytest/test_failure.log","--mode","ai","--allow-external-ai"])
     assert result.exit_code!=0 and "not configured" in result.output
 
