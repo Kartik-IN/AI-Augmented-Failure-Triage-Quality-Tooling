@@ -21,6 +21,7 @@ SAMPLE_NAMES = (
     "oom.log", "dns_failure.log", "database_failure.log",
     "service_start_failure.log", "build_timeout.log", "container_failure.log",
     "dependency_conflict.log", "missing_config.log", "pytest/test_failure.log",
+    "deepseek_smoke.log",
 )
 
 

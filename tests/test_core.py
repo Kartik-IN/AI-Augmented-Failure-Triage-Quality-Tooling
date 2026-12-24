@@ -10,6 +10,16 @@ def test_unknown_is_honestly_low_confidence():
     r=analyze("everything is normal")
     assert r.finding.category == "unknown"
     assert r.finding.confidence < .5
+
+
+def test_long_smoke_log_finds_late_disk_error():
+    from pathlib import Path
+
+    log = Path("samples/deepseek_smoke.log").read_text(encoding="utf-8")
+    report = analyze(log, "deepseek_smoke.log")
+    assert 4_400 <= len(log) <= 4_600
+    assert report.finding.category == "disk_space"
+    assert report.finding.evidence[0].line == 37
 def test_empty_input_rejected():
     try: analyze(" \n")
     except ValueError as e: assert "empty" in str(e)

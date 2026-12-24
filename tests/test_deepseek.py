@@ -161,6 +161,28 @@ def test_ai_citation_text_is_normalized_then_verified():
     invalid = raw.replace("Line 1:", "Line 99:")
     with pytest.raises(ValueError, match="absent from report"):
         validate_ai(invalid, report)
+    with pytest.raises(ValueError, match="absent from source log"):
+        validate_ai(invalid, report, "No space left on device")
+
+
+def test_ai_can_cite_other_real_log_lines_and_adds_evidence(monkeypatch, tmp_path):
+    from triage.ai import review_with_ai
+    from triage.core import analyze
+
+    log = "step 1: packaging\nNo space left on device\nartifact upload skipped"
+    report = analyze(log)
+    (tmp_path / ".env").write_text("DEEPSEEK_API_KEY=fake-key\n", encoding="utf-8")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setattr(
+        "triage.ai.DeepSeekProvider.complete",
+        lambda self, prompt: json.dumps({
+            "summary": "Disk exhausted", "hypotheses": [], "evidence_lines": [2, 3],
+            "steps": ["Check capacity"], "confidence": 0.9,
+        }),
+    )
+    reviewed = review_with_ai(log, report, "deepseek", env_file=tmp_path / ".env")
+    assert [item.line for item in reviewed.finding.evidence] == [2, 3]
+    assert reviewed.finding.evidence[1].text == "artifact upload skipped"
 
 
 def test_ai_schema_error_does_not_echo_model_content():

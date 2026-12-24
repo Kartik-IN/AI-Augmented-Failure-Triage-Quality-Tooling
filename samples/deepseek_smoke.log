@@ -1,0 +1,40 @@
+[2026-12-24T10:00:00Z] INFO  pipeline: job=artifact-package build=1842 runner=linux-x64
+[2026-12-24T10:00:01Z] INFO  pipeline: checkout complete; starting package stage
+[2026-12-24T10:00:02Z] INFO  package: target=/workspace/dist/app-bundle.tar
+[2026-12-24T10:00:03Z] INFO  package: writing artifact shard 001/033 from build/cache/module-001.bin into app-bundle.tar
+[2026-12-24T10:00:04Z] INFO  package: writing artifact shard 002/033 from build/cache/module-002.bin into app-bundle.tar
+[2026-12-24T10:00:05Z] INFO  package: writing artifact shard 003/033 from build/cache/module-003.bin into app-bundle.tar
+[2026-12-24T10:00:06Z] INFO  package: writing artifact shard 004/033 from build/cache/module-004.bin into app-bundle.tar
+[2026-12-24T10:00:07Z] INFO  package: writing artifact shard 005/033 from build/cache/module-005.bin into app-bundle.tar
+[2026-12-24T10:00:08Z] INFO  package: writing artifact shard 006/033 from build/cache/module-006.bin into app-bundle.tar
+[2026-12-24T10:00:09Z] INFO  package: writing artifact shard 007/033 from build/cache/module-007.bin into app-bundle.tar
+[2026-12-24T10:00:10Z] INFO  package: writing artifact shard 008/033 from build/cache/module-008.bin into app-bundle.tar
+[2026-12-24T10:00:11Z] INFO  package: writing artifact shard 009/033 from build/cache/module-009.bin into app-bundle.tar
+[2026-12-24T10:00:12Z] INFO  package: writing artifact shard 010/033 from build/cache/module-010.bin into app-bundle.tar
+[2026-12-24T10:00:13Z] INFO  package: writing artifact shard 011/033 from build/cache/module-011.bin into app-bundle.tar
+[2026-12-24T10:00:14Z] INFO  package: writing artifact shard 012/033 from build/cache/module-012.bin into app-bundle.tar
+[2026-12-24T10:00:15Z] INFO  package: writing artifact shard 013/033 from build/cache/module-013.bin into app-bundle.tar
+[2026-12-24T10:00:16Z] INFO  package: writing artifact shard 014/033 from build/cache/module-014.bin into app-bundle.tar
+[2026-12-24T10:00:17Z] INFO  package: writing artifact shard 015/033 from build/cache/module-015.bin into app-bundle.tar
+[2026-12-24T10:00:18Z] INFO  package: writing artifact shard 016/033 from build/cache/module-016.bin into app-bundle.tar
+[2026-12-24T10:00:19Z] INFO  package: writing artifact shard 017/033 from build/cache/module-017.bin into app-bundle.tar
+[2026-12-24T10:00:20Z] INFO  package: writing artifact shard 018/033 from build/cache/module-018.bin into app-bundle.tar
+[2026-12-24T10:00:21Z] INFO  package: writing artifact shard 019/033 from build/cache/module-019.bin into app-bundle.tar
+[2026-12-24T10:00:22Z] INFO  package: writing artifact shard 020/033 from build/cache/module-020.bin into app-bundle.tar
+[2026-12-24T10:00:23Z] INFO  package: writing artifact shard 021/033 from build/cache/module-021.bin into app-bundle.tar
+[2026-12-24T10:00:24Z] INFO  package: writing artifact shard 022/033 from build/cache/module-022.bin into app-bundle.tar
+[2026-12-24T10:00:25Z] INFO  package: writing artifact shard 023/033 from build/cache/module-023.bin into app-bundle.tar
+[2026-12-24T10:00:26Z] INFO  package: writing artifact shard 024/033 from build/cache/module-024.bin into app-bundle.tar
+[2026-12-24T10:00:27Z] INFO  package: writing artifact shard 025/033 from build/cache/module-025.bin into app-bundle.tar
+[2026-12-24T10:00:28Z] INFO  package: writing artifact shard 026/033 from build/cache/module-026.bin into app-bundle.tar
+[2026-12-24T10:00:29Z] INFO  package: writing artifact shard 027/033 from build/cache/module-027.bin into app-bundle.tar
+[2026-12-24T10:00:30Z] INFO  package: writing artifact shard 028/033 from build/cache/module-028.bin into app-bundle.tar
+[2026-12-24T10:00:31Z] INFO  package: writing artifact shard 029/033 from build/cache/module-029.bin into app-bundle.tar
+[2026-12-24T10:00:32Z] INFO  package: writing artifact shard 030/033 from build/cache/module-030.bin into app-bundle.tar
+[2026-12-24T10:00:33Z] INFO  package: writing artifact shard 031/033 from build/cache/module-031.bin into app-bundle.tar
+[2026-12-24T10:00:34Z] INFO  package: writing artifact shard 032/033 from build/cache/module-032.bin into app-bundle.tar
+[2026-12-24T10:00:35Z] INFO  package: writing artifact shard 033/033 from build/cache/module-033.bin into app-bundle.tar
+[2026-12-24T10:00:36Z] ERROR package: write failed: No space left on device
+[2026-12-24T10:00:36Z] ERROR package: cannot complete /workspace/dist/app-bundle.tar
+[2026-12-24T10:00:36Z] INFO  runner: package stage failed; artifact upload skipped
+[2026-12-24T10:00:37Z] INFO  runner: job finished with exit code 1

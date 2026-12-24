@@ -94,6 +94,8 @@ The DeepSeek default is `deepseek-flash`; select another available CLI model wit
 
 If the local dashboard reports a DeepSeek connection failure while the CLI works, restart the dashboard from a normal PowerShell window with outbound network access: `.\.venv\Scripts\triage.exe dashboard --port 8765`. It still binds only to `127.0.0.1`. A timeout means no complete response arrived before the client timeout; try the bundled short sample before a longer log.
 
+For a longer end-to-end check, select **deepseek smoke** from the dashboard samples. Its synthetic 4,549-character log ends with a disk-space failure. Click **Analyze failure** for offline classification, then **Send log to DeepSeek for review** to make an explicit API request.
+
 ## Testing and automation
 
 ```bash
