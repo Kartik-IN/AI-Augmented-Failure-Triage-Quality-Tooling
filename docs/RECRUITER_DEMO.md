@@ -2,6 +2,8 @@
 
 The public demo is a static site built from the repository's synthetic sample logs. Visitors can choose a scenario, inspect the deterministic finding and evidence, and download JSON or Markdown. It has no upload endpoint, log submission, Claude integration, credentials, or runtime Python service.
 
+The build uses the Python virtual environment already present at `.venv`. No deployment environment variables are required. `.env.example` documents this, while the local `.env` is ignored by Git and is not read by the static site. Do not upload either file with `demo-site/`.
+
 ## Build on Windows PowerShell
 
 From the repository root, with the project installed in `.venv`:
