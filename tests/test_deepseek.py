@@ -3,7 +3,7 @@ import urllib.error
 
 import pytest
 
-from triage.ai import DeepSeekProvider, analyze_log, load_api_key
+from triage.ai import DeepSeekError, DeepSeekProvider, analyze_log, load_api_key
 from triage.core import Investigation, markdown
 
 
@@ -52,7 +52,7 @@ def test_invalid_model_results_fail_without_leaking_output(raw):
         def complete(self, prompt):
             return raw
 
-    with pytest.raises(ValueError) as error:
+    with pytest.raises(DeepSeekError) as error:
         analyze_log("No space left on device", "sample", "fake", provider_class=FakeProvider)
     assert "No space left" not in str(error.value)
 
@@ -80,14 +80,24 @@ def test_transport_uses_deepseek_json_mode_without_real_network(monkeypatch):
     assert DeepSeekProvider("fake-key").complete("log") == model_result()
 
 
-def test_transport_handles_http_errors_without_key_or_body(monkeypatch):
+@pytest.mark.parametrize("status,code,words", [
+    (400, "invalid_request", "configured model"),
+    (401, "authentication", "API key"),
+    (402, "balance", "balance"),
+    (429, "rate_limit", "rate limiting"),
+    (503, "service", "unavailable"),
+])
+def test_transport_handles_http_errors_without_key_or_body(monkeypatch, status, code, words):
     def fake_urlopen(request, timeout):
-        raise urllib.error.HTTPError(request.full_url, 401, "bad", {}, None)
+        raise urllib.error.HTTPError(request.full_url, status, "secret body", {}, None)
 
     monkeypatch.setattr("triage.ai.urllib.request.urlopen", fake_urlopen)
-    with pytest.raises(RuntimeError, match="HTTP 401") as error:
+    with pytest.raises(DeepSeekError, match=words) as error:
         DeepSeekProvider("private-key").complete("log")
+    assert error.value.code == code
+    assert error.value.http_status == status
     assert "private-key" not in str(error.value)
+    assert "secret body" not in str(error.value)
 
 
 def test_key_precedence_and_missing_file(monkeypatch, tmp_path):

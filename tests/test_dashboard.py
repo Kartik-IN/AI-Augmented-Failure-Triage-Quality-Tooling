@@ -112,6 +112,23 @@ def test_missing_key_fails_closed(app, monkeypatch):
     assert "configured" in result["body"]["error"]
 
 
+def test_provider_error_is_specific_and_does_not_expose_secrets(app, monkeypatch):
+    from triage.ai import DeepSeekError
+
+    def fail(*args):
+        raise DeepSeekError("balance", "DeepSeek account balance is insufficient; "
+                            "contact the site owner.", 402)
+
+    monkeypatch.setattr("triage.dashboard.analyze_log", fail)
+    result = request(app, "/api/analyze", "POST", {
+        "text": "password=private-secret", "consent": True,
+    })
+    assert result["status"] == 502
+    assert result["body"]["code"] == "balance"
+    assert "balance" in result["body"]["error"]
+    assert "private-secret" not in json.dumps(result["body"])
+
+
 def test_quality_snapshot_reads_artifacts(tmp_path):
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_ok.py").write_text("def test_ok():\n    assert True\n")

@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .ai import DEFAULT_MODEL, MAX_LOG_CHARS, analyze_log, load_api_key
+from .ai import DEFAULT_MODEL, MAX_LOG_CHARS, DeepSeekError, analyze_log, load_api_key
 from .core import markdown
 from .quality import quality_snapshot
 from .quota import DailyQuota
 
 STATIC = Path(__file__).with_name("static")
+LOGGER = logging.getLogger(__name__)
 MAX_BODY_BYTES = 32_768
 SAMPLE_NAMES = (
     "python_module_missing.log", "permission_denied.log", "disk_full.log",
@@ -130,9 +132,16 @@ class DashboardApp:
                               [("Retry-After", str(retry_after))])
         try:
             report = analyze_log(log, source, key, self.model)
-        except (RuntimeError, ValueError):
+        except DeepSeekError as exc:
+            LOGGER.warning("DeepSeek analysis failed: code=%s http_status=%s",
+                           exc.code, exc.http_status)
             return self._json(start_response, "502 Bad Gateway",
-                              {"error": "DeepSeek analysis failed; try again later"})
+                              {"error": str(exc), "code": exc.code})
+        except (RuntimeError, ValueError):
+            LOGGER.warning("DeepSeek analysis failed: unexpected provider or validation error")
+            return self._json(start_response, "502 Bad Gateway",
+                              {"error": "DeepSeek analysis failed; try again later",
+                               "code": "analysis"})
         return self._json(start_response, "200 OK", {
             "report": report.model_dump(mode="json"),
             "markdown": markdown(report),

@@ -18,6 +18,29 @@ MAX_LOG_CHARS = 20_000
 DEFAULT_MODEL = "deepseek-flash"
 
 
+class DeepSeekError(RuntimeError):
+    """A provider failure with a safe, fixed message for public clients."""
+
+    def __init__(self, code: str, message: str, http_status: int | None = None):
+        super().__init__(message)
+        self.code = code
+        self.http_status = http_status
+
+
+HTTP_ERRORS = {
+    400: ("invalid_request", "DeepSeek rejected the request; check the configured model."),
+    401: ("authentication", "DeepSeek rejected the server API key; contact the site owner."),
+    402: ("balance", "DeepSeek account balance is insufficient; contact the site owner."),
+    408: ("timeout", "DeepSeek timed out; try again later."),
+    413: ("too_large", "DeepSeek rejected the log size; use a shorter log."),
+    422: ("invalid_request", "DeepSeek rejected the request parameters."),
+    429: ("rate_limit", "DeepSeek is rate limiting requests; try again later."),
+    500: ("service", "DeepSeek is temporarily unavailable; try again later."),
+    503: ("service", "DeepSeek is temporarily unavailable; try again later."),
+    504: ("timeout", "DeepSeek timed out; try again later."),
+}
+
+
 class ModelFinding(BaseModel):
     category: str = Field(min_length=1, max_length=64)
     severity: Literal["low", "medium", "high", "critical"]
@@ -84,25 +107,28 @@ class DeepSeekProvider:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 payload = json.loads(response.read(100_001))
         except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"DeepSeek API returned HTTP {exc.code}") from exc
+            code, message = HTTP_ERRORS.get(
+                exc.code, ("provider", f"DeepSeek returned HTTP {exc.code}; try again later.")
+            )
+            raise DeepSeekError(code, message, exc.code) from exc
         except TimeoutError as exc:
-            raise RuntimeError("DeepSeek API timed out") from exc
+            raise DeepSeekError("timeout", "DeepSeek timed out; try again later.") from exc
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, TimeoutError):
-                raise RuntimeError("DeepSeek API timed out") from exc
-            raise RuntimeError("DeepSeek connection failed") from exc
+                raise DeepSeekError("timeout", "DeepSeek timed out; try again later.") from exc
+            raise DeepSeekError("network", "DeepSeek could not be reached; try again later.") from exc
         except (json.JSONDecodeError, UnicodeError) as exc:
-            raise RuntimeError("DeepSeek returned invalid JSON transport data") from exc
+            raise DeepSeekError("response", "DeepSeek returned an invalid response.") from exc
         try:
             choice = payload["choices"][0]
             if choice["finish_reason"] != "stop":
-                raise RuntimeError("DeepSeek response was incomplete")
+                raise DeepSeekError("response", "DeepSeek response was incomplete; try again later.")
             content = choice["message"]["content"]
             if not isinstance(content, str) or not content.strip():
-                raise RuntimeError("DeepSeek returned an empty response")
+                raise DeepSeekError("response", "DeepSeek returned an empty response; try again later.")
             return content
         except (IndexError, KeyError, TypeError) as exc:
-            raise RuntimeError("DeepSeek response had an invalid shape") from exc
+            raise DeepSeekError("response", "DeepSeek returned an invalid response.") from exc
 
 
 def load_api_key(env_file: Path | None = None) -> str | None:
@@ -145,12 +171,12 @@ def analyze_log(
     try:
         finding = ModelFinding.model_validate_json(raw)
     except ValidationError as exc:
-        raise ValueError("DeepSeek response did not match the expected schema") from exc
+        raise DeepSeekError("response", "DeepSeek returned an invalid report; try again later.") from exc
     valid = set(range(1, len(lines) + 1))
     if any(number not in valid for number in finding.evidence_lines):
-        raise ValueError("DeepSeek cited a line absent from the supplied log")
+        raise DeepSeekError("response", "DeepSeek cited an invalid log line; try again later.")
     if finding.category != "unknown" and not finding.evidence_lines:
-        raise ValueError("DeepSeek finding did not cite evidence")
+        raise DeepSeekError("response", "DeepSeek did not cite evidence; try again later.")
     category = re.sub(r"[^a-z0-9]+", "_", finding.category.lower()).strip("_") or "unknown"
     evidence = [
         Evidence(line=number, text=redact(lines[number - 1][:500]))
